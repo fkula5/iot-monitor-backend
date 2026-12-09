@@ -287,6 +287,11 @@ func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Token == "" || req.NewPassword == "" {
+		Error(w, http.StatusBadRequest, "token and new_password are required")
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
