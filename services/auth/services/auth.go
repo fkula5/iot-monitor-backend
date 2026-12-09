@@ -231,6 +231,10 @@ func (s *AuthService) ForgotPassword(ctx context.Context, email string) error {
 }
 
 func (s *AuthService) ResetPassword(ctx context.Context, token string, newPassword string) error {
+	if newPassword == "" {
+		return fmt.Errorf("new password is required")
+	}
+
 	u, err := s.userStorage.GetByResetToken(ctx, token)
 	if err != nil {
 		return fmt.Errorf("invalid or expired token")

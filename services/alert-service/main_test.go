@@ -49,6 +49,15 @@ func TestIsTriggered(t *testing.T) {
 		{"GT Not Triggered", "GT", 25.0, 24.0, false},
 		{"LT Triggered", "LT", 10.0, 5.0, true},
 		{"LT Not Triggered", "LT", 10.0, 15.0, false},
+		{"GTE Triggered On Equal", "GTE", 25.0, 25.0, true},
+		{"GTE Not Triggered", "GTE", 25.0, 24.9, false},
+		{"LTE Triggered On Equal", "LTE", 10.0, 10.0, true},
+		{"LTE Not Triggered", "LTE", 10.0, 10.1, false},
+		{"EQ Triggered", "EQ", 1.0, 1.0, true},
+		{"EQ Not Triggered", "EQ", 1.0, 0.0, false},
+		{"NEQ Triggered", "NEQ", 1.0, 0.0, true},
+		{"NEQ Not Triggered", "NEQ", 1.0, 1.0, false},
+		{"Unknown Condition", "XYZ", 1.0, 100.0, false},
 	}
 
 	for _, tt := range tests {

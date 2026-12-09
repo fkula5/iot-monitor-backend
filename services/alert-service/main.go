@@ -283,14 +283,25 @@ func formatAlertMessage(ruleName string, _ string, threshold float64, value floa
 		ruleName, value, threshold)
 }
 
+// isTriggered supports every condition the frontend offers: GT, LT, GTE, LTE,
+// EQ and NEQ. Unknown conditions never trigger.
 func isTriggered(rule *ent.AlertRule, value float64) bool {
-	if rule.ConditionType == "GT" {
+	switch rule.ConditionType {
+	case "GT":
 		return value > rule.Threshold
-	}
-	if rule.ConditionType == "LT" {
+	case "LT":
 		return value < rule.Threshold
+	case "GTE":
+		return value >= rule.Threshold
+	case "LTE":
+		return value <= rule.Threshold
+	case "EQ":
+		return value == rule.Threshold
+	case "NEQ":
+		return value != rule.Threshold
+	default:
+		return false
 	}
-	return false
 }
 
 func publishAlert(ch IMessagePublisher, ctx context.Context, alertID int, rule *ent.AlertRule, val float64, isResolved bool) {

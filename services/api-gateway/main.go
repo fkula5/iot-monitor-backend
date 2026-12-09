@@ -83,6 +83,13 @@ func main() {
 		if err != nil {
 			logger.Warn("Failed to open channel to RabbitMQ, alerts will be disabled", zap.Error(err))
 		} else {
+			// Declare the exchange here too (same settings as alert-service):
+			// if the gateway starts first, binding to a missing exchange closes
+			// the channel and alerts would never reach WebSocket clients.
+			if err := ch.ExchangeDeclare("alerts_exchange", "fanout", true, false, false, false, nil); err != nil {
+				logger.Warn("Failed to declare alerts exchange", zap.Error(err))
+			}
+
 			q, err := ch.QueueDeclare(
 				"alerts", // name
 				true,     // durable
