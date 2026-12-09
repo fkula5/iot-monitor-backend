@@ -98,8 +98,10 @@ message CreateSensorResponse {
 
 message GetSensorRequest {
     int64 id = 1;
-    // Owner to scope the lookup to; 0 is reserved for internal service calls.
+    // Owner to scope the lookup to. Required unless internal is set.
     int64 user_id = 2;
+    // Set only by trusted backend services to look up any user's sensor.
+    bool internal = 3;
 }
 
 message GetSensorResponse {

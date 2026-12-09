@@ -23,19 +23,16 @@ import (
 	authMiddleware "github.com/skni-kod/iot-monitor-backend/services/api-gateway/middleware"
 )
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool {
-		return true
-	},
-	ReadBufferSize:  1024,
-	WriteBufferSize: 1024,
-}
-
-const wsWriteTimeout = 10 * time.Second
+const (
+	wsWriteTimeout = 10 * time.Second
+	// maxReadingsLimit caps how many readings one request can ask for.
+	maxReadingsLimit = 1000
+)
 
 type WebSocketHandler struct {
 	dataClient   pb_data.DataServiceClient
 	sensorClient pb_sensor.SensorServiceClient
+	upgrader     websocket.Upgrader
 	clients      map[*wsClient]struct{}
 	clientsMu    sync.RWMutex
 }
@@ -59,11 +56,19 @@ func (c *wsClient) writeJSON(v interface{}) error {
 	return c.conn.WriteJSON(v)
 }
 
-func NewWebSocketHandler(dataClient pb_data.DataServiceClient, sensorClient pb_sensor.SensorServiceClient, alertMsgs <-chan amqp.Delivery) *WebSocketHandler {
+// NewWebSocketHandler creates the data handler. allowedOrigins lists the
+// browser origins that may open a WebSocket; the auth cookie is sent on
+// cross-site handshakes, so any other origin must be refused.
+func NewWebSocketHandler(dataClient pb_data.DataServiceClient, sensorClient pb_sensor.SensorServiceClient, alertMsgs <-chan amqp.Delivery, allowedOrigins []string) *WebSocketHandler {
 	h := &WebSocketHandler{
 		dataClient:   dataClient,
 		sensorClient: sensorClient,
-		clients:      make(map[*wsClient]struct{}),
+		upgrader: websocket.Upgrader{
+			CheckOrigin:     originChecker(allowedOrigins),
+			ReadBufferSize:  1024,
+			WriteBufferSize: 1024,
+		},
+		clients: make(map[*wsClient]struct{}),
 	}
 
 	if alertMsgs != nil {
@@ -71,6 +76,23 @@ func NewWebSocketHandler(dataClient pb_data.DataServiceClient, sensorClient pb_s
 	}
 
 	return h
+}
+
+// originChecker accepts handshakes from the allowed origins and from clients
+// that send no Origin header, which browsers always do.
+func originChecker(allowedOrigins []string) func(r *http.Request) bool {
+	allowed := make(map[string]struct{}, len(allowedOrigins))
+	for _, o := range allowedOrigins {
+		allowed[strings.TrimRight(strings.TrimSpace(o), "/")] = struct{}{}
+	}
+	return func(r *http.Request) bool {
+		origin := r.Header.Get("Origin")
+		if origin == "" {
+			return true
+		}
+		_, ok := allowed[origin]
+		return ok
+	}
 }
 
 // @Summary Stream sensor readings via WebSocket
@@ -111,7 +133,7 @@ func (h *WebSocketHandler) HandleReadings(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	conn, err := upgrader.Upgrade(w, r, nil)
+	conn, err := h.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		logger.Error("Failed to upgrade to WebSocket", zap.Error(err))
 		return
@@ -132,9 +154,22 @@ func (h *WebSocketHandler) HandleReadings(w http.ResponseWriter, r *http.Request
 		conn.Close()
 	}()
 
-	if len(sensorIDs) > 0 {
-		go h.streamToClient(client, sensorIDs)
+	// subscribed is only used by this read loop, so it needs no lock. Streaming
+	// a sensor twice would deliver every reading twice.
+	subscribed := make(map[int64]struct{})
+	subscribe := func(ids []int64) {
+		var fresh []int64
+		for _, id := range ids {
+			if _, ok := subscribed[id]; !ok {
+				subscribed[id] = struct{}{}
+				fresh = append(fresh, id)
+			}
+		}
+		if len(fresh) > 0 {
+			go h.streamToClient(client, fresh)
+		}
 	}
+	subscribe(sensorIDs)
 
 	for {
 		var msg types.SubscribeMessage
@@ -142,10 +177,16 @@ func (h *WebSocketHandler) HandleReadings(w http.ResponseWriter, r *http.Request
 			break
 		}
 
-		if msg.Type == "subscribe" {
-			if ids := filterOwned(msg.SensorIDs, owned); len(ids) > 0 {
-				go h.streamToClient(client, ids)
+		if msg.Type == "subscribe" && len(msg.SensorIDs) > 0 {
+			// Refresh ownership so sensors created after connecting can be
+			// subscribed to.
+			ctx, cancel := context.WithTimeout(client.ctx, 5*time.Second)
+			owned, err := h.userSensors(ctx, userID)
+			cancel()
+			if err != nil {
+				continue
 			}
+			subscribe(filterOwned(msg.SensorIDs, owned))
 		}
 	}
 }
@@ -184,6 +225,10 @@ func (h *WebSocketHandler) authorizeSensors(w http.ResponseWriter, r *http.Reque
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+
+	if len(ids) == 1 {
+		return authorizeSensor(ctx, w, h.sensorClient, ids[0], int64(claims.UserId))
+	}
 
 	owned, err := h.userSensors(ctx, int64(claims.UserId))
 	if err != nil {
@@ -333,7 +378,7 @@ func (h *WebSocketHandler) GetLatestReadings(w http.ResponseWriter, r *http.Requ
 // @Description Fetches the most recent N readings for a specific sensor
 // @Tags Data
 // @Param sensor_id path int true "Sensor ID"
-// @Param limit query int false "Number of readings to fetch (default 10)"
+// @Param limit query int false "Number of readings to fetch (default 10, max 1000)"
 // @Success 200 {object} Response{data=object}
 // @Failure 400 {object} Response{error=string}
 // @Failure 500 {object} Response{error=string}
@@ -350,9 +395,12 @@ func (h *WebSocketHandler) GetSensorLatestReadings(w http.ResponseWriter, r *htt
 
 	limit := int64(10)
 	if limitStr := r.URL.Query().Get("limit"); limitStr != "" {
-		if val, err := strconv.ParseInt(limitStr, 10, 64); err == nil && val > 0 {
-			limit = val
+		val, err := strconv.ParseInt(limitStr, 10, 64)
+		if err != nil || val <= 0 || val > maxReadingsLimit {
+			Error(w, http.StatusBadRequest, "limit must be between 1 and "+strconv.Itoa(maxReadingsLimit))
+			return
 		}
+		limit = val
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -423,22 +471,29 @@ func (h *WebSocketHandler) broadcastAlerts(alertMsgs <-chan amqp.Delivery) {
 		if err := json.Unmarshal(m.Body, &alert); err != nil {
 			continue
 		}
-		var owner struct {
-			UserID int64 `json:"user_id"`
+		var meta struct {
+			UserID     int64 `json:"user_id"`
+			IsResolved bool  `json:"is_resolved"`
 		}
-		if err := json.Unmarshal(m.Body, &owner); err != nil || owner.UserID == 0 {
+		if err := json.Unmarshal(m.Body, &meta); err != nil || meta.UserID == 0 {
 			continue
 		}
 
+		// Resolutions get their own type so clients don't show them as new
+		// alerts.
+		msgType := "alert"
+		if meta.IsResolved {
+			msgType = "alert_resolved"
+		}
 		wsMsg := types.AlertMessage{
-			Type:    "alert",
+			Type:    msgType,
 			Payload: alert,
 		}
 
 		h.clientsMu.RLock()
 		var recipients []*wsClient
 		for client := range h.clients {
-			if client.userID == owner.UserID {
+			if client.userID == meta.UserID {
 				recipients = append(recipients, client)
 			}
 		}

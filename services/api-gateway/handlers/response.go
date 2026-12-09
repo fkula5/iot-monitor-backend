@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 
@@ -8,6 +9,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	pb_sensor "github.com/skni-kod/iot-monitor-backend/internal/proto/sensor_service"
 	"github.com/skni-kod/iot-monitor-backend/pkg/logger"
 	authMiddleware "github.com/skni-kod/iot-monitor-backend/services/api-gateway/middleware"
 )
@@ -65,6 +67,16 @@ func currentUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		return 0, false
 	}
 	return int64(claims.UserId), true
+}
+
+// authorizeSensor writes an error response and returns false unless the sensor
+// belongs to the user.
+func authorizeSensor(ctx context.Context, w http.ResponseWriter, client pb_sensor.SensorServiceClient, sensorID, userID int64) bool {
+	if _, err := client.GetSensor(ctx, &pb_sensor.GetSensorRequest{Id: sensorID, UserId: userID}); err != nil {
+		grpcError(w, err, "Sensor not found", "Failed to verify sensor")
+		return false
+	}
+	return true
 }
 
 // grpcError maps a gRPC error to an HTTP error response.

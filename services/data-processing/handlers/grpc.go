@@ -63,7 +63,7 @@ func (h *DataGrpcHandler) StoreReading(ctx context.Context, req *pb_data.StoreRe
 		return nil, status.Error(codes.Internal, "failed to store reading")
 	}
 
-	sensor, err := h.sensorClient.GetSensor(ctx, &pb_sensor.GetSensorRequest{Id: req.SensorId})
+	sensor, err := h.sensorClient.GetSensor(ctx, &pb_sensor.GetSensorRequest{Id: req.SensorId, Internal: true})
 	if err == nil && sensor.Sensor != nil {
 		update := &pb_data.ReadingUpdate{
 			SensorId:   req.SensorId,
@@ -148,7 +148,7 @@ func (h *DataGrpcHandler) StreamReadings(req *pb_data.StreamReadingsRequest, str
 	initialReadings, err := h.store.GetLatestReadingsBatch(stream.Context(), req.SensorIds)
 	if err == nil {
 		for _, reading := range initialReadings {
-			sensor, err := h.sensorClient.GetSensor(stream.Context(), &pb_sensor.GetSensorRequest{Id: reading.SensorId})
+			sensor, err := h.sensorClient.GetSensor(stream.Context(), &pb_sensor.GetSensorRequest{Id: reading.SensorId, Internal: true})
 			if err == nil && sensor.Sensor != nil {
 				reading.SensorName = sensor.Sensor.Name
 				reading.Location = sensor.Sensor.Location
@@ -196,7 +196,7 @@ func (h *DataGrpcHandler) GetLatestReadingsBatch(ctx context.Context, req *pb_da
 	}
 
 	for _, reading := range readings {
-		sensor, err := h.sensorClient.GetSensor(ctx, &pb_sensor.GetSensorRequest{Id: reading.SensorId})
+		sensor, err := h.sensorClient.GetSensor(ctx, &pb_sensor.GetSensorRequest{Id: reading.SensorId, Internal: true})
 		if err == nil && sensor.Sensor != nil {
 			reading.SensorName = sensor.Sensor.Name
 			reading.Location = sensor.Sensor.Location
@@ -227,7 +227,7 @@ func (h *DataGrpcHandler) GetLatestReadingsBySensor(ctx context.Context, req *pb
 		return nil, status.Error(codes.Internal, "failed to get sensor readings")
 	}
 
-	sensor, err := h.sensorClient.GetSensor(ctx, &pb_sensor.GetSensorRequest{Id: req.SensorId})
+	sensor, err := h.sensorClient.GetSensor(ctx, &pb_sensor.GetSensorRequest{Id: req.SensorId, Internal: true})
 	if err == nil && sensor.Sensor != nil {
 		for _, reading := range readings {
 			reading.SensorName = sensor.Sensor.Name

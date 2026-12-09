@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"sync"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -40,11 +39,6 @@ type AlertEvent struct {
 	Timestamp  time.Time `json:"timestamp"`
 	IsResolved bool      `json:"is_resolved"`
 }
-
-var (
-	ruleStateMap   = make(map[int]bool)
-	ruleStateMutex sync.RWMutex
-)
 
 func getEnvOrFail(key string) string {
 	value := os.Getenv(key)
@@ -200,49 +194,88 @@ func processMessage(client *ent.Client, ch IMessagePublisher, body []byte) {
 
 	for _, rule := range rules {
 		triggered := isTriggered(rule, data.Value)
-
-		ruleStateMutex.Lock()
-		wasTriggered := ruleStateMap[rule.ID]
-		ruleStateMap[rule.ID] = triggered
-		ruleStateMutex.Unlock()
-
 		// Alert only on transitions; readings that stay above the threshold
 		// would otherwise create a new alert every time.
-		if triggered && !wasTriggered {
+		if triggered == rule.IsTriggered {
+			continue
+		}
+
+		if triggered {
+			savedAlert, err := triggerRule(ctx, client, rule, data.Value)
+			if err != nil {
+				logger.Error("Failed to save alert to DB", zap.Int("rule_id", rule.ID), zap.Error(err))
+				continue
+			}
+			if savedAlert == nil {
+				continue
+			}
 			logger.Info("Alert triggered",
 				zap.Int64("sensor_id", data.SensorID),
 				zap.String("rule_name", rule.Name),
 				zap.Float64("value", data.Value),
 				zap.Float64("threshold", rule.Threshold),
 			)
-
-			savedAlert, err := client.Alert.Create().
-				SetRule(rule).
-				SetUserID(rule.UserID).
-				SetValue(data.Value).
-				SetMessage(formatAlertMessage(rule.Name, rule.ConditionType, rule.Threshold, data.Value)).
-				Save(ctx)
-
-			if err != nil {
-				logger.Error("Failed to save alert to DB", zap.Error(err))
-				continue
-			}
-
 			if ch != nil {
 				publishAlert(ch, ctx, savedAlert.ID, rule, data.Value, false)
 			}
-		} else if wasTriggered && !triggered {
-			logger.Info("Alert resolved",
-				zap.Int64("sensor_id", data.SensorID),
-				zap.String("rule_name", rule.Name),
-				zap.Float64("value", data.Value),
-				zap.Float64("threshold", rule.Threshold),
-			)
-			if ch != nil {
-				publishAlert(ch, ctx, 0, rule, data.Value, true)
-			}
+			continue
+		}
+
+		changed, err := setTriggered(ctx, client, rule.ID, false)
+		if err != nil {
+			logger.Error("Failed to update rule state", zap.Int("rule_id", rule.ID), zap.Error(err))
+			continue
+		}
+		if !changed {
+			continue
+		}
+		logger.Info("Alert resolved",
+			zap.Int64("sensor_id", data.SensorID),
+			zap.String("rule_name", rule.Name),
+			zap.Float64("value", data.Value),
+			zap.Float64("threshold", rule.Threshold),
+		)
+		if ch != nil {
+			publishAlert(ch, ctx, 0, rule, data.Value, true)
 		}
 	}
+}
+
+// setTriggered flips the rule's stored state and reports whether this call made
+// the change. The conditional update means only one consumer wins a transition.
+func setTriggered(ctx context.Context, client *ent.Client, ruleID int, triggered bool) (bool, error) {
+	n, err := client.AlertRule.Update().
+		Where(alertrule.ID(ruleID), alertrule.IsTriggered(!triggered)).
+		SetIsTriggered(triggered).
+		Save(ctx)
+	return n == 1, err
+}
+
+// triggerRule marks the rule as triggered and stores its alert in one
+// transaction. It returns a nil alert when another consumer already did so.
+func triggerRule(ctx context.Context, client *ent.Client, rule *ent.AlertRule, value float64) (*ent.Alert, error) {
+	tx, err := client.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	changed, err := setTriggered(ctx, tx.Client(), rule.ID, true)
+	if err != nil || !changed {
+		_ = tx.Rollback()
+		return nil, err
+	}
+
+	alert, err := tx.Alert.Create().
+		SetRuleID(rule.ID).
+		SetUserID(rule.UserID).
+		SetValue(value).
+		SetMessage(formatAlertMessage(rule.Name, rule.ConditionType, rule.Threshold, value)).
+		Save(ctx)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	return alert, tx.Commit()
 }
 
 func formatAlertMessage(ruleName string, _ string, threshold float64, value float64) string {

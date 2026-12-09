@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -70,75 +71,86 @@ func (m *MockAuthServiceClient) GetUser(ctx context.Context, in *pb_auth.GetUser
 	return args.Get(0).(*pb_auth.UserResponse), args.Error(1)
 }
 
-func TestProcessAlert_CooldownAndResolve(t *testing.T) {
-	// Setup
+func newTestAuth() *MockAuthServiceClient {
 	mockAuth := new(MockAuthServiceClient)
-	mockMail := new(MockMailer)
+	mockAuth.On("GetUser", mock.Anything, &pb_auth.GetUserRequest{Id: 123}).Return(&pb_auth.UserResponse{
+		User: &pb_auth.User{Id: 123, Username: "testuser", Email: "test@example.com"},
+	}, nil)
+	return mockAuth
+}
 
-	// Mock User Service response
-	userResponse := &pb_auth.UserResponse{
-		User: &pb_auth.User{
-			Id:       123,
-			Username: "testuser",
-			Email:    "test@example.com",
-		},
-	}
-	mockAuth.On("GetUser", mock.Anything, &pb_auth.GetUserRequest{Id: 123}).Return(userResponse, nil)
-
-	// Set a long cooldown so we can test suppression easily
-	cooldownPeriod = 1 * time.Hour
-	cooldowns = make(map[int]time.Time)
-
-	// 1. Send first alert (rule 1) - Expect email sent
-	event1 := AlertEvent{
-		AlertID:    1,
+func alertBody(resolved bool) []byte {
+	body, _ := json.Marshal(AlertEvent{
 		RuleID:     10,
 		UserID:     123,
 		SensorID:   456,
-		Message:    "High Temperature Alert",
+		Message:    "High Temperature",
 		Value:      42.5,
 		Timestamp:  time.Now(),
-		IsResolved: false,
-	}
-	body1, _ := json.Marshal(event1)
-	mockMail.On("SendAlertEmail", "test@example.com", mock.MatchedBy(func(e AlertEvent) bool {
-		return e.RuleID == 10 && !e.IsResolved
-	})).Return(nil).Once()
+		IsResolved: resolved,
+	})
+	return body
+}
 
-	processAlert(body1, mockAuth, mockMail)
-	mockMail.AssertExpectations(t)
+func expectEmail(resolved bool, err error) *MockMailer {
+	m := new(MockMailer)
+	m.On("SendAlertEmail", "test@example.com", mock.MatchedBy(func(e AlertEvent) bool {
+		return e.RuleID == 10 && e.IsResolved == resolved
+	})).Return(err).Once()
+	return m
+}
 
-	// 2. Send second alert (rule 10) within cooldown - Expect suppressed (no email call)
-	mockMail2 := new(MockMailer) // new mock to ensure no calls are made
-	processAlert(body1, mockAuth, mockMail2)
-	mockMail2.AssertNotCalled(t, "SendAlertEmail", mock.Anything, mock.Anything)
+func TestProcessAlert_CooldownAndResolve(t *testing.T) {
+	mockAuth := newTestAuth()
+	cooldownPeriod = 1 * time.Hour
+	notices = make(map[int]*ruleNotice)
 
-	// 3. Send resolved event for rule 10 - Expect email sent & cooldown cleared
-	eventResolved := AlertEvent{
-		AlertID:    0,
-		RuleID:     10,
-		UserID:     123,
-		SensorID:   456,
-		Message:    "High Temperature Resolved",
-		Value:      25.0,
-		Timestamp:  time.Now(),
-		IsResolved: true,
-	}
-	bodyResolved, _ := json.Marshal(eventResolved)
-	mockMail3 := new(MockMailer)
-	mockMail3.On("SendAlertEmail", "test@example.com", mock.MatchedBy(func(e AlertEvent) bool {
-		return e.RuleID == 10 && e.IsResolved
-	})).Return(nil).Once()
+	// 1. First alert is sent.
+	m := expectEmail(false, nil)
+	processAlert(alertBody(false), mockAuth, m)
+	m.AssertExpectations(t)
 
-	processAlert(bodyResolved, mockAuth, mockMail3)
-	mockMail3.AssertExpectations(t)
+	// 2. A repeat within the cooldown is suppressed.
+	m = new(MockMailer)
+	processAlert(alertBody(false), mockAuth, m)
+	m.AssertNotCalled(t, "SendAlertEmail", mock.Anything, mock.Anything)
 
-	// 4. Send alert for rule 10 again - Expect email sent because cooldown was cleared by resolution
-	mockMail4 := new(MockMailer)
-	mockMail4.On("SendAlertEmail", "test@example.com", mock.MatchedBy(func(e AlertEvent) bool {
-		return e.RuleID == 10 && !e.IsResolved
-	})).Return(nil).Once()
+	// 3. The resolution is sent.
+	m = expectEmail(true, nil)
+	processAlert(alertBody(true), mockAuth, m)
+	m.AssertExpectations(t)
 
-	processAlert(body1, mockAuth, mockMail4)
-	mockMail4.AssertExpectations(t)
+	// 4. Re-triggering within the cooldown stays suppressed, so a flapping
+	// sensor cannot send an email on every crossing.
+	m = new(MockMailer)
+	processAlert(alertBody(false), mockAuth, m)
+	m.AssertNotCalled(t, "SendAlertEmail", mock.Anything, mock.Anything)
+
+	// 5. Its resolution is skipped as well, since the user was never alerted.
+	processAlert(alertBody(true), mockAuth, m)
+	m.AssertNotCalled(t, "SendAlertEmail", mock.Anything, mock.Anything)
+}
+
+func TestProcessAlert_FailedSendDoesNotStartCooldown(t *testing.T) {
+	mockAuth := newTestAuth()
+	cooldownPeriod = 1 * time.Hour
+	notices = make(map[int]*ruleNotice)
+
+	m := expectEmail(false, errors.New("smtp down"))
+	processAlert(alertBody(false), mockAuth, m)
+	m.AssertExpectations(t)
+
+	// The next alert is retried instead of being suppressed.
+	m = expectEmail(false, nil)
+	processAlert(alertBody(false), mockAuth, m)
+	m.AssertExpectations(t)
+}
+
+func TestProcessAlert_ResolutionWithoutAlertIsSkipped(t *testing.T) {
+	mockAuth := newTestAuth()
+	notices = make(map[int]*ruleNotice)
+
+	m := new(MockMailer)
+	processAlert(alertBody(true), mockAuth, m)
+	m.AssertNotCalled(t, "SendAlertEmail", mock.Anything, mock.Anything)
 }

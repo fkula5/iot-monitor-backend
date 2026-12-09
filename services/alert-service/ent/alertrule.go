@@ -31,6 +31,8 @@ type AlertRule struct {
 	Description string `json:"description,omitempty"`
 	// IsEnabled holds the value of the "is_enabled" field.
 	IsEnabled bool `json:"is_enabled,omitempty"`
+	// IsTriggered holds the value of the "is_triggered" field.
+	IsTriggered bool `json:"is_triggered,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -62,7 +64,7 @@ func (*AlertRule) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case alertrule.FieldIsEnabled:
+		case alertrule.FieldIsEnabled, alertrule.FieldIsTriggered:
 			values[i] = new(sql.NullBool)
 		case alertrule.FieldThreshold:
 			values[i] = new(sql.NullFloat64)
@@ -135,6 +137,12 @@ func (ar *AlertRule) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				ar.IsEnabled = value.Bool
 			}
+		case alertrule.FieldIsTriggered:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field is_triggered", values[i])
+			} else if value.Valid {
+				ar.IsTriggered = value.Bool
+			}
 		case alertrule.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
@@ -202,6 +210,9 @@ func (ar *AlertRule) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("is_enabled=")
 	builder.WriteString(fmt.Sprintf("%v", ar.IsEnabled))
+	builder.WriteString(", ")
+	builder.WriteString("is_triggered=")
+	builder.WriteString(fmt.Sprintf("%v", ar.IsTriggered))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(ar.CreatedAt.Format(time.ANSIC))

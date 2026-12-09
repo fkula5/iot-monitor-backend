@@ -21,6 +21,10 @@ func (AlertRule) Fields() []ent.Field {
 		field.Float("threshold"),
 		field.String("description").Optional(),
 		field.Bool("is_enabled").Default(true),
+		// is_triggered records whether the last reading breached the rule, so
+		// alerts and resolutions fire only on transitions, across restarts and
+		// replicas.
+		field.Bool("is_triggered").Default(false),
 		field.Time("created_at").Default(time.Now),
 	}
 }

@@ -154,6 +154,20 @@ func (aru *AlertRuleUpdate) SetNillableIsEnabled(b *bool) *AlertRuleUpdate {
 	return aru
 }
 
+// SetIsTriggered sets the "is_triggered" field.
+func (aru *AlertRuleUpdate) SetIsTriggered(b bool) *AlertRuleUpdate {
+	aru.mutation.SetIsTriggered(b)
+	return aru
+}
+
+// SetNillableIsTriggered sets the "is_triggered" field if the given value is not nil.
+func (aru *AlertRuleUpdate) SetNillableIsTriggered(b *bool) *AlertRuleUpdate {
+	if b != nil {
+		aru.SetIsTriggered(*b)
+	}
+	return aru
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (aru *AlertRuleUpdate) SetCreatedAt(t time.Time) *AlertRuleUpdate {
 	aru.mutation.SetCreatedAt(t)
@@ -290,6 +304,9 @@ func (aru *AlertRuleUpdate) sqlSave(ctx context.Context) (n int, err error) {
 	}
 	if value, ok := aru.mutation.IsEnabled(); ok {
 		_spec.SetField(alertrule.FieldIsEnabled, field.TypeBool, value)
+	}
+	if value, ok := aru.mutation.IsTriggered(); ok {
+		_spec.SetField(alertrule.FieldIsTriggered, field.TypeBool, value)
 	}
 	if value, ok := aru.mutation.CreatedAt(); ok {
 		_spec.SetField(alertrule.FieldCreatedAt, field.TypeTime, value)
@@ -484,6 +501,20 @@ func (aruo *AlertRuleUpdateOne) SetNillableIsEnabled(b *bool) *AlertRuleUpdateOn
 	return aruo
 }
 
+// SetIsTriggered sets the "is_triggered" field.
+func (aruo *AlertRuleUpdateOne) SetIsTriggered(b bool) *AlertRuleUpdateOne {
+	aruo.mutation.SetIsTriggered(b)
+	return aruo
+}
+
+// SetNillableIsTriggered sets the "is_triggered" field if the given value is not nil.
+func (aruo *AlertRuleUpdateOne) SetNillableIsTriggered(b *bool) *AlertRuleUpdateOne {
+	if b != nil {
+		aruo.SetIsTriggered(*b)
+	}
+	return aruo
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (aruo *AlertRuleUpdateOne) SetCreatedAt(t time.Time) *AlertRuleUpdateOne {
 	aruo.mutation.SetCreatedAt(t)
@@ -650,6 +681,9 @@ func (aruo *AlertRuleUpdateOne) sqlSave(ctx context.Context) (_node *AlertRule, 
 	}
 	if value, ok := aruo.mutation.IsEnabled(); ok {
 		_spec.SetField(alertrule.FieldIsEnabled, field.TypeBool, value)
+	}
+	if value, ok := aruo.mutation.IsTriggered(); ok {
+		_spec.SetField(alertrule.FieldIsTriggered, field.TypeBool, value)
 	}
 	if value, ok := aruo.mutation.CreatedAt(); ok {
 		_spec.SetField(alertrule.FieldCreatedAt, field.TypeTime, value)

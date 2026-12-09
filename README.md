@@ -461,7 +461,7 @@ All endpoints are prefixed as shown. Protected routes require `Authorization: Be
 
 ### Data — `/api/data`
 
-All data routes require authentication and only expose the caller's own sensors. Browsers cannot send headers on a WebSocket handshake, so the WebSocket endpoint also accepts the JWT as a `token` query parameter (e.g. `/api/data/ws/readings?token=<jwt>`). Alerts sent over the WebSocket are limited to the connected user.
+All data routes require authentication and only expose the caller's own sensors. Browsers cannot send headers on a WebSocket handshake, so the WebSocket endpoint also accepts the JWT as a `token` query parameter (e.g. `/api/data/ws/readings?token=<jwt>`). Alerts sent over the WebSocket are limited to the connected user; an alert arrives as `type: "alert"` and its resolution as `type: "alert_resolved"`. The handshake is only accepted from origins listed in `CORS_ALLOWED_ORIGINS` (or with no `Origin` header), and the `token` query parameter is redacted from request logs.
 
 | Method | Path                                                             | Description                            |
 | ------ | ---------------------------------------------------------------- | -------------------------------------- |

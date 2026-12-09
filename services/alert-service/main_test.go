@@ -121,89 +121,63 @@ func TestProcessMessage(t *testing.T) {
 		Save(ctx)
 	assert.NoError(t, err)
 
-	t.Run("Triggers and Saves Alert", func(t *testing.T) {
-		ruleStateMap = make(map[int]bool)
-		mockPub := new(MockPublisher)
-
-		data := SensorData{
-			SensorID:  1,
-			Value:     35.0,
-			Timestamp: time.Now(),
-		}
-		body, _ := json.Marshal(data)
-
-		mockPub.On("PublishWithContext", mock.Anything, "alerts_exchange", "", false, false, mock.MatchedBy(func(p amqp.Publishing) bool {
+	resolvedEvent := func(want bool) interface{} {
+		return mock.MatchedBy(func(p amqp.Publishing) bool {
 			var event AlertEvent
 			json.Unmarshal(p.Body, &event)
-			return event.Value == 35.0 && event.SensorID == 1 && !event.IsResolved
-		})).Return(nil)
+			return event.SensorID == 1 && event.IsResolved == want
+		})
+	}
+	send := func(pub IMessagePublisher, value float64) {
+		body, _ := json.Marshal(SensorData{SensorID: 1, Value: value, Timestamp: time.Now()})
+		processMessage(client, pub, body)
+	}
 
-		processMessage(client, mockPub, body)
+	t.Run("Does Not Trigger Below Threshold", func(t *testing.T) {
+		mockPub := new(MockPublisher)
+		send(mockPub, 25.0)
+
+		count, _ := client.Alert.Query().Count(ctx)
+		assert.Equal(t, 0, count)
+		mockPub.AssertNotCalled(t, "PublishWithContext", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("Triggers and Saves Alert", func(t *testing.T) {
+		mockPub := new(MockPublisher)
+		mockPub.On("PublishWithContext", mock.Anything, "alerts_exchange", "", false, false, resolvedEvent(false)).Return(nil).Once()
+
+		send(mockPub, 35.0)
 
 		alerts, err := client.Alert.Query().All(ctx)
 		assert.NoError(t, err)
 		assert.Len(t, alerts, 1)
 		assert.Equal(t, 35.0, alerts[0].Value)
 		assert.Contains(t, alerts[0].Message, "Temp Alert")
-
 		mockPub.AssertExpectations(t)
 	})
 
 	t.Run("Does Not Repeat While Above Threshold", func(t *testing.T) {
-		// State carries over from the previous subtest: the rule is triggered.
+		// The triggered state is stored on the rule, so it also survives a
+		// restart of the service.
 		mockPub := new(MockPublisher)
-
-		for _, v := range []float64{36.0, 40.0} {
-			body, _ := json.Marshal(SensorData{SensorID: 1, Value: v, Timestamp: time.Now()})
-			processMessage(client, mockPub, body)
-		}
+		send(mockPub, 36.0)
+		send(mockPub, 40.0)
 
 		count, _ := client.Alert.Query().Count(ctx)
 		assert.Equal(t, 1, count)
-		mockPub.AssertNotCalled(t, "PublishWithContext", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-	})
-
-	t.Run("Does Not Trigger Below Threshold", func(t *testing.T) {
-		ruleStateMap = make(map[int]bool)
-		mockPub := new(MockPublisher)
-
-		data := SensorData{
-			SensorID:  1,
-			Value:     25.0,
-			Timestamp: time.Now(),
-		}
-		body, _ := json.Marshal(data)
-
-		processMessage(client, mockPub, body)
-
-		count, _ := client.Alert.Query().Count(ctx)
-		assert.Equal(t, 1, count)
-
 		mockPub.AssertNotCalled(t, "PublishWithContext", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("Transition from Triggered to Resolved", func(t *testing.T) {
-		ruleStateMap = make(map[int]bool)
-		// Set rule as triggered
-		ruleStateMap[1] = true
 		mockPub := new(MockPublisher)
+		mockPub.On("PublishWithContext", mock.Anything, "alerts_exchange", "", false, false, resolvedEvent(true)).Return(nil).Once()
 
-		data := SensorData{
-			SensorID:  1,
-			Value:     25.0,
-			Timestamp: time.Now(),
-		}
-		body, _ := json.Marshal(data)
-
-		mockPub.On("PublishWithContext", mock.Anything, "alerts_exchange", "", false, false, mock.MatchedBy(func(p amqp.Publishing) bool {
-			var event AlertEvent
-			json.Unmarshal(p.Body, &event)
-			return event.Value == 25.0 && event.SensorID == 1 && event.IsResolved
-		})).Return(nil)
-
-		processMessage(client, mockPub, body)
+		send(mockPub, 25.0)
+		send(mockPub, 24.0)
 
 		mockPub.AssertExpectations(t)
-		assert.False(t, ruleStateMap[1]) // map should be updated to false (resolved)
+		rule, err := client.AlertRule.Query().Only(ctx)
+		assert.NoError(t, err)
+		assert.False(t, rule.IsTriggered)
 	})
 }

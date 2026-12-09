@@ -54,7 +54,7 @@ func TestHandleReadings_ConcurrentWritesAndCleanup(t *testing.T) {
 	alerts := make(chan amqp.Delivery)
 	defer close(alerts)
 
-	h := NewWebSocketHandler(dataClient, sensorClient, alerts)
+	h := NewWebSocketHandler(dataClient, sensorClient, alerts, nil)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.HandleReadings(w, withUser(r, 7))
 	}))
@@ -93,4 +93,55 @@ func TestHandleReadings_ConcurrentWritesAndCleanup(t *testing.T) {
 		defer h.clientsMu.RUnlock()
 		return len(h.clients) == 0
 	}, time.Second, 10*time.Millisecond)
+}
+
+func TestBroadcastAlerts_ResolvedType(t *testing.T) {
+	sensorClient := new(MockSensorServiceClient)
+	sensorClient.On("ListSensors", mock.Anything, mock.Anything).Return(&pb_sensor.ListSensorsResponse{}, nil)
+	alerts := make(chan amqp.Delivery)
+	defer close(alerts)
+
+	h := NewWebSocketHandler(&streamingDataClient{streamCtx: make(chan context.Context, 1)}, sensorClient, alerts, nil)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.HandleReadings(w, withUser(r, 7))
+	}))
+	defer srv.Close()
+
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	require.NoError(t, err)
+	defer conn.Close()
+
+	assert.Eventually(t, func() bool {
+		h.clientsMu.RLock()
+		defer h.clientsMu.RUnlock()
+		return len(h.clients) == 1
+	}, time.Second, 10*time.Millisecond)
+
+	alerts <- amqp.Delivery{Body: []byte(`{"user_id":7,"is_resolved":true}`)}
+	alerts <- amqp.Delivery{Body: []byte(`{"user_id":7}`)}
+
+	for _, want := range []string{"alert_resolved", "alert"} {
+		var msg struct {
+			Type string `json:"type"`
+		}
+		require.NoError(t, conn.ReadJSON(&msg))
+		assert.Equal(t, want, msg.Type)
+	}
+}
+
+func TestHandleReadings_RejectsForeignOrigin(t *testing.T) {
+	sensorClient := new(MockSensorServiceClient)
+	sensorClient.On("ListSensors", mock.Anything, mock.Anything).Return(&pb_sensor.ListSensorsResponse{}, nil)
+
+	h := NewWebSocketHandler(&streamingDataClient{streamCtx: make(chan context.Context, 1)}, sensorClient, nil, []string{"http://localhost:5173"})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.HandleReadings(w, withUser(r, 7))
+	}))
+	defer srv.Close()
+
+	header := http.Header{"Origin": {"https://evil.example"}}
+	_, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), header)
+	require.Error(t, err)
+	require.NotNil(t, resp, err.Error())
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
 }

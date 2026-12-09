@@ -38,8 +38,12 @@ func init() {
 	alertruleDescIsEnabled := alertruleFields[6].Descriptor()
 	// alertrule.DefaultIsEnabled holds the default value on creation for the is_enabled field.
 	alertrule.DefaultIsEnabled = alertruleDescIsEnabled.Default.(bool)
+	// alertruleDescIsTriggered is the schema descriptor for is_triggered field.
+	alertruleDescIsTriggered := alertruleFields[7].Descriptor()
+	// alertrule.DefaultIsTriggered holds the default value on creation for the is_triggered field.
+	alertrule.DefaultIsTriggered = alertruleDescIsTriggered.Default.(bool)
 	// alertruleDescCreatedAt is the schema descriptor for created_at field.
-	alertruleDescCreatedAt := alertruleFields[7].Descriptor()
+	alertruleDescCreatedAt := alertruleFields[8].Descriptor()
 	// alertrule.DefaultCreatedAt holds the default value on creation for the created_at field.
 	alertrule.DefaultCreatedAt = alertruleDescCreatedAt.Default.(func() time.Time)
 }

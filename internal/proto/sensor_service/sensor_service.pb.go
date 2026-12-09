@@ -689,8 +689,10 @@ func (x *CreateSensorResponse) GetSensor() *Sensor {
 type GetSensorRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
-	// Owner to scope the lookup to; 0 is reserved for internal service calls.
-	UserId        int64 `protobuf:"varint,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// Owner to scope the lookup to. Required unless internal is set.
+	UserId int64 `protobuf:"varint,2,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// Set only by trusted backend services to look up any user's sensor.
+	Internal      bool `protobuf:"varint,3,opt,name=internal,proto3" json:"internal,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -737,6 +739,13 @@ func (x *GetSensorRequest) GetUserId() int64 {
 		return x.UserId
 	}
 	return 0
+}
+
+func (x *GetSensorRequest) GetInternal() bool {
+	if x != nil {
+		return x.Internal
+	}
+	return false
 }
 
 type GetSensorResponse struct {
@@ -2387,10 +2396,11 @@ const file_sensor_service_proto_rawDesc = "" +
 	"\x0esensor_type_id\x18\x05 \x01(\x03R\fsensorTypeId\x12\x17\n" +
 	"\auser_id\x18\x06 \x01(\x03R\x06userId\"F\n" +
 	"\x14CreateSensorResponse\x12.\n" +
-	"\x06sensor\x18\x01 \x01(\v2\x16.sensor_service.SensorR\x06sensor\";\n" +
+	"\x06sensor\x18\x01 \x01(\v2\x16.sensor_service.SensorR\x06sensor\"W\n" +
 	"\x10GetSensorRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x17\n" +
-	"\auser_id\x18\x02 \x01(\x03R\x06userId\"C\n" +
+	"\auser_id\x18\x02 \x01(\x03R\x06userId\x12\x1a\n" +
+	"\binternal\x18\x03 \x01(\bR\binternal\"C\n" +
 	"\x11GetSensorResponse\x12.\n" +
 	"\x06sensor\x18\x01 \x01(\v2\x16.sensor_service.SensorR\x06sensor\"-\n" +
 	"\x12ListSensorsRequest\x12\x17\n" +
