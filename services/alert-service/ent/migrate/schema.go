@@ -42,6 +42,7 @@ var (
 		{Name: "threshold", Type: field.TypeFloat64},
 		{Name: "description", Type: field.TypeString, Nullable: true},
 		{Name: "is_enabled", Type: field.TypeBool, Default: true},
+		{Name: "is_triggered", Type: field.TypeBool, Default: false},
 		{Name: "created_at", Type: field.TypeTime},
 	}
 	// AlertRulesTable holds the schema information for the "alert_rules" table.

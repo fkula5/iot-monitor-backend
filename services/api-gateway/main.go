@@ -24,6 +24,7 @@ import (
 	"github.com/skni-kod/iot-monitor-backend/pkg/logger"
 	_ "github.com/skni-kod/iot-monitor-backend/services/api-gateway/docs"
 	"github.com/skni-kod/iot-monitor-backend/services/api-gateway/handlers"
+	authMiddleware "github.com/skni-kod/iot-monitor-backend/services/api-gateway/middleware"
 	"github.com/skni-kod/iot-monitor-backend/services/api-gateway/routes"
 )
 
@@ -194,7 +195,7 @@ func main() {
 
 	r := chi.NewRouter()
 	r.Use(httprate.LimitByIP(globalLimitReqs, globalLimitWindow))
-	r.Use(middleware.Logger)
+	r.Use(authMiddleware.RequestLogger())
 	r.Use(middleware.Timeout(60 * time.Second))
 	r.Use(middleware.Recoverer)
 	r.Use(cors.Handler(cors.Options{
@@ -220,7 +221,7 @@ func main() {
 	authHandler := handlers.NewAuthHandler(authClient)
 	alertHandler := handlers.NewAlertHandler(alertClient)
 	alertRuleHandler := handlers.NewAlertRuleHandler(alertClient, sensorClient)
-	dataHandler := handlers.NewWebSocketHandler(dataProcClient, sensorClient, alertMsgs)
+	dataHandler := handlers.NewWebSocketHandler(dataProcClient, sensorClient, alertMsgs, corsAllowedOrigins)
 
 	apiRouter := chi.NewRouter()
 	apiRouter.Use(middleware.RequestID)

@@ -34,11 +34,13 @@ func requireUser(userID int64) error {
 	return nil
 }
 
-// ownedSensor returns the sensor if it belongs to userID. A userID of 0 skips
-// the ownership check and is reserved for internal service calls.
+// ownedSensor returns the sensor if it belongs to userID.
 func (h *SensorsGrpcHandler) ownedSensor(ctx context.Context, id, userID int64) (*ent.Sensor, error) {
+	if err := requireUser(userID); err != nil {
+		return nil, err
+	}
 	sensor, err := h.sensorsService.GetSensor(ctx, int(id))
-	if err != nil || (userID != 0 && sensor.UserID != userID) {
+	if err != nil || sensor.UserID != userID {
 		return nil, status.Error(codes.NotFound, "sensor not found")
 	}
 	return sensor, nil
@@ -143,10 +145,6 @@ func (h *SensorsGrpcHandler) DeleteSensor(ctx context.Context, req *pb.DeleteSen
 	if req.Id <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "sensor id must be a positive integer")
 	}
-	if err := requireUser(req.UserId); err != nil {
-		return nil, err
-	}
-
 	if _, err := h.ownedSensor(ctx, req.Id, req.UserId); err != nil {
 		return nil, err
 	}
@@ -162,7 +160,16 @@ func (h *SensorsGrpcHandler) DeleteSensor(ctx context.Context, req *pb.DeleteSen
 
 // GetSensor implements api.SensorServiceServer.
 func (h *SensorsGrpcHandler) GetSensor(ctx context.Context, req *pb.GetSensorRequest) (*pb.GetSensorResponse, error) {
-	sensor, err := h.ownedSensor(ctx, req.Id, req.UserId)
+	var sensor *ent.Sensor
+	var err error
+	if req.Internal {
+		sensor, err = h.sensorsService.GetSensor(ctx, int(req.Id))
+		if err != nil {
+			err = status.Error(codes.NotFound, "sensor not found")
+		}
+	} else {
+		sensor, err = h.ownedSensor(ctx, req.Id, req.UserId)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -279,10 +286,6 @@ func (h *SensorsGrpcHandler) UpdateSensor(ctx context.Context, req *pb.UpdateSen
 		return nil, status.Error(codes.InvalidArgument, "sensor id must be a positive integer")
 	}
 
-	if err := requireUser(req.UserId); err != nil {
-		return nil, err
-	}
-
 	existingSensor, err := h.ownedSensor(ctx, req.Id, req.UserId)
 	if err != nil {
 		return nil, err
@@ -313,9 +316,6 @@ func (h *SensorsGrpcHandler) UpdateSensor(ctx context.Context, req *pb.UpdateSen
 }
 
 func (h *SensorsGrpcHandler) SetSensorActive(ctx context.Context, req *pb.SetSensorActiveRequest) (*pb.SetSensorActiveResponse, error) {
-	if err := requireUser(req.UserId); err != nil {
-		return nil, err
-	}
 	if _, err := h.ownedSensor(ctx, req.Id, req.UserId); err != nil {
 		return nil, err
 	}

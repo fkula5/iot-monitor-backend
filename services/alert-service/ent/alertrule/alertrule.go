@@ -28,6 +28,8 @@ const (
 	FieldDescription = "description"
 	// FieldIsEnabled holds the string denoting the is_enabled field in the database.
 	FieldIsEnabled = "is_enabled"
+	// FieldIsTriggered holds the string denoting the is_triggered field in the database.
+	FieldIsTriggered = "is_triggered"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// EdgeAlerts holds the string denoting the alerts edge name in mutations.
@@ -53,6 +55,7 @@ var Columns = []string{
 	FieldThreshold,
 	FieldDescription,
 	FieldIsEnabled,
+	FieldIsTriggered,
 	FieldCreatedAt,
 }
 
@@ -73,6 +76,8 @@ var (
 	DefaultConditionType string
 	// DefaultIsEnabled holds the default value on creation for the "is_enabled" field.
 	DefaultIsEnabled bool
+	// DefaultIsTriggered holds the default value on creation for the "is_triggered" field.
+	DefaultIsTriggered bool
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 )
@@ -118,6 +123,11 @@ func ByDescription(opts ...sql.OrderTermOption) OrderOption {
 // ByIsEnabled orders the results by the is_enabled field.
 func ByIsEnabled(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldIsEnabled, opts...).ToFunc()
+}
+
+// ByIsTriggered orders the results by the is_triggered field.
+func ByIsTriggered(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIsTriggered, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

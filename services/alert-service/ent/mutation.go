@@ -723,6 +723,7 @@ type AlertRuleMutation struct {
 	addthreshold   *float64
 	description    *string
 	is_enabled     *bool
+	is_triggered   *bool
 	created_at     *time.Time
 	clearedFields  map[string]struct{}
 	alerts         map[int]struct{}
@@ -1156,6 +1157,42 @@ func (m *AlertRuleMutation) ResetIsEnabled() {
 	m.is_enabled = nil
 }
 
+// SetIsTriggered sets the "is_triggered" field.
+func (m *AlertRuleMutation) SetIsTriggered(b bool) {
+	m.is_triggered = &b
+}
+
+// IsTriggered returns the value of the "is_triggered" field in the mutation.
+func (m *AlertRuleMutation) IsTriggered() (r bool, exists bool) {
+	v := m.is_triggered
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIsTriggered returns the old "is_triggered" field's value of the AlertRule entity.
+// If the AlertRule object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AlertRuleMutation) OldIsTriggered(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIsTriggered is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIsTriggered requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIsTriggered: %w", err)
+	}
+	return oldValue.IsTriggered, nil
+}
+
+// ResetIsTriggered resets all changes to the "is_triggered" field.
+func (m *AlertRuleMutation) ResetIsTriggered() {
+	m.is_triggered = nil
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *AlertRuleMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -1280,7 +1317,7 @@ func (m *AlertRuleMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AlertRuleMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 9)
 	if m.name != nil {
 		fields = append(fields, alertrule.FieldName)
 	}
@@ -1301,6 +1338,9 @@ func (m *AlertRuleMutation) Fields() []string {
 	}
 	if m.is_enabled != nil {
 		fields = append(fields, alertrule.FieldIsEnabled)
+	}
+	if m.is_triggered != nil {
+		fields = append(fields, alertrule.FieldIsTriggered)
 	}
 	if m.created_at != nil {
 		fields = append(fields, alertrule.FieldCreatedAt)
@@ -1327,6 +1367,8 @@ func (m *AlertRuleMutation) Field(name string) (ent.Value, bool) {
 		return m.Description()
 	case alertrule.FieldIsEnabled:
 		return m.IsEnabled()
+	case alertrule.FieldIsTriggered:
+		return m.IsTriggered()
 	case alertrule.FieldCreatedAt:
 		return m.CreatedAt()
 	}
@@ -1352,6 +1394,8 @@ func (m *AlertRuleMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldDescription(ctx)
 	case alertrule.FieldIsEnabled:
 		return m.OldIsEnabled(ctx)
+	case alertrule.FieldIsTriggered:
+		return m.OldIsTriggered(ctx)
 	case alertrule.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	}
@@ -1411,6 +1455,13 @@ func (m *AlertRuleMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetIsEnabled(v)
+		return nil
+	case alertrule.FieldIsTriggered:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIsTriggered(v)
 		return nil
 	case alertrule.FieldCreatedAt:
 		v, ok := value.(time.Time)
@@ -1536,6 +1587,9 @@ func (m *AlertRuleMutation) ResetField(name string) error {
 		return nil
 	case alertrule.FieldIsEnabled:
 		m.ResetIsEnabled()
+		return nil
+	case alertrule.FieldIsTriggered:
+		m.ResetIsTriggered()
 		return nil
 	case alertrule.FieldCreatedAt:
 		m.ResetCreatedAt()

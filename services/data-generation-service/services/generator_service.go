@@ -153,7 +153,7 @@ func (g *GeneratorService) generateData(ctx context.Context) {
 		}
 		activeSensors++
 
-		sensorDetails, err := g.sensorClient.GetSensor(ctxTimeout, &pb_sensor.GetSensorRequest{Id: sensor.Id})
+		sensorDetails, err := g.sensorClient.GetSensor(ctxTimeout, &pb_sensor.GetSensorRequest{Id: sensor.Id, Internal: true})
 		if err != nil {
 			logger.Error("Failed to fetch sensor details",
 				zap.Int64("sensor_id", sensor.Id),

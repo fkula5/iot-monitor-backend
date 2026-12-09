@@ -24,16 +24,6 @@ func NewAlertRuleHandler(client pb.AlertServiceClient, sensorClient pb_sensor.Se
 	return &AlertRuleHandler{client: client, sensorClient: sensorClient}
 }
 
-// authorizeSensor writes an error response and returns false unless the sensor
-// belongs to the user.
-func (h *AlertRuleHandler) authorizeSensor(ctx context.Context, w http.ResponseWriter, sensorID, userID int64) bool {
-	if _, err := h.sensorClient.GetSensor(ctx, &pb_sensor.GetSensorRequest{Id: sensorID, UserId: userID}); err != nil {
-		grpcError(w, err, "Sensor not found", "Failed to verify sensor")
-		return false
-	}
-	return true
-}
-
 // @Summary List Alert Rules
 // @Description Get a list of alert rules for the authenticated user with pagination support
 // @Tags Alert Rules
@@ -119,7 +109,7 @@ func (h *AlertRuleHandler) CreateAlertRule(w http.ResponseWriter, r *http.Reques
 		Error(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	if !h.authorizeSensor(ctx, w, req.SensorID, int64(claims.UserId)) {
+	if !authorizeSensor(ctx, w, h.sensorClient, req.SensorID, int64(claims.UserId)) {
 		return
 	}
 
@@ -203,7 +193,7 @@ func (h *AlertRuleHandler) UpdateAlertRule(w http.ResponseWriter, r *http.Reques
 		Error(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
-	if !h.authorizeSensor(ctx, w, req.SensorID, userID) {
+	if !authorizeSensor(ctx, w, h.sensorClient, req.SensorID, userID) {
 		return
 	}
 

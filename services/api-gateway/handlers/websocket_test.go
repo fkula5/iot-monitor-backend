@@ -8,9 +8,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/skni-kod/iot-monitor-backend/internal/auth"
 	pb_data "github.com/skni-kod/iot-monitor-backend/internal/proto/data_service"
@@ -39,6 +42,14 @@ func (m *MockSensorServiceClient) ListSensors(ctx context.Context, in *pb_sensor
 	return args.Get(0).(*pb_sensor.ListSensorsResponse), args.Error(1)
 }
 
+func (m *MockSensorServiceClient) GetSensor(ctx context.Context, in *pb_sensor.GetSensorRequest, opts ...grpc.CallOption) (*pb_sensor.GetSensorResponse, error) {
+	args := m.Called(ctx, in)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(*pb_sensor.GetSensorResponse), args.Error(1)
+}
+
 func withUser(req *http.Request, userID int) *http.Request {
 	ctx := context.WithValue(req.Context(), authMiddleware.UserContextKey, &auth.Claims{UserId: userID})
 	return req.WithContext(ctx)
@@ -47,8 +58,10 @@ func withUser(req *http.Request, userID int) *http.Request {
 func TestStoreReading_Validation(t *testing.T) {
 	mockDataClient := new(MockDataServiceClient)
 	mockSensorClient := new(MockSensorServiceClient)
-	mockSensorClient.On("ListSensors", mock.Anything, &pb_sensor.ListSensorsRequest{UserId: 1}).
-		Return(&pb_sensor.ListSensorsResponse{Sensors: []*pb_sensor.Sensor{{Id: 1, Active: true}}}, nil)
+	mockSensorClient.On("GetSensor", mock.Anything, &pb_sensor.GetSensorRequest{Id: 1, UserId: 1}).
+		Return(&pb_sensor.GetSensorResponse{Sensor: &pb_sensor.Sensor{Id: 1, Active: true}}, nil)
+	mockSensorClient.On("GetSensor", mock.Anything, &pb_sensor.GetSensorRequest{Id: 2, UserId: 1}).
+		Return(nil, status.Error(codes.NotFound, "sensor not found"))
 	handler := &WebSocketHandler{
 		dataClient:   mockDataClient,
 		sensorClient: mockSensorClient,
@@ -143,4 +156,40 @@ func TestFilterOwned(t *testing.T) {
 	owned := map[int64]bool{1: true, 3: false}
 	assert.Equal(t, []int64{1, 3}, filterOwned([]int64{1, 2, 3, 4}, owned))
 	assert.Empty(t, filterOwned([]int64{2}, owned))
+}
+
+func TestOriginChecker(t *testing.T) {
+	check := originChecker([]string{"http://localhost:5173", " https://app.example.com/ "})
+
+	for origin, want := range map[string]bool{
+		"":                        true,
+		"http://localhost:5173":   true,
+		"https://app.example.com": true,
+		"https://evil.example":    false,
+	} {
+		req := httptest.NewRequest("GET", "/api/data/ws/readings", nil)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		assert.Equal(t, want, check(req), origin)
+	}
+}
+
+func TestGetSensorLatestReadings_Limit(t *testing.T) {
+	sensorClient := new(MockSensorServiceClient)
+	sensorClient.On("GetSensor", mock.Anything, &pb_sensor.GetSensorRequest{Id: 1, UserId: 1}).
+		Return(&pb_sensor.GetSensorResponse{Sensor: &pb_sensor.Sensor{Id: 1}}, nil)
+	h := &WebSocketHandler{dataClient: new(MockDataServiceClient), sensorClient: sensorClient}
+
+	for _, limit := range []string{"abc", "0", "-5", "1001"} {
+		req := httptest.NewRequest("GET", "/api/data/sensors/1/latest?limit="+limit, nil)
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("sensor_id", "1")
+		req = withUser(req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx)), 1)
+		rr := httptest.NewRecorder()
+
+		h.GetSensorLatestReadings(rr, req)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code, limit)
+	}
 }

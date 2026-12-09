@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 	"time"
 
@@ -31,9 +30,17 @@ type AlertEvent struct {
 	IsResolved bool      `json:"is_resolved"`
 }
 
+// ruleNotice tracks what the user was last told about a rule.
+type ruleNotice struct {
+	lastAlertSent time.Time
+	// open is true while an alert email was sent and its resolution was not.
+	open bool
+}
+
 var (
-	cooldowns      = make(map[int]time.Time)
-	cooldownsMutex sync.Mutex
+	// notices is only touched by processAlert, which runs on the single
+	// consumer goroutine.
+	notices        = make(map[int]*ruleNotice)
 	cooldownPeriod = 15 * time.Minute
 )
 
@@ -192,40 +199,49 @@ func processAlert(body []byte, authClient pb_auth.AuthServiceClient, mailer IMai
 		return
 	}
 
-	cooldownsMutex.Lock()
-	if event.IsResolved {
-		delete(cooldowns, event.RuleID)
-		cooldownsMutex.Unlock()
-		logger.Info("Reset cooldown for rule", zap.Int("rule_id", event.RuleID))
+	notice, ok := notices[event.RuleID]
+	if !ok {
+		notice = &ruleNotice{}
+		notices[event.RuleID] = notice
+	}
 
-		sendEmail(event, authClient, mailer)
+	if event.IsResolved {
+		// Resolutions do not reset the cooldown, so a value flapping around the
+		// threshold sends at most one alert and one resolution per cooldown.
+		if !notice.open {
+			logger.Info("Resolution skipped, no alert was sent for rule", zap.Int("rule_id", event.RuleID))
+			return
+		}
+		if err := sendEmail(event, authClient, mailer); err == nil {
+			notice.open = false
+		}
 		return
 	}
 
-	lastSent, exists := cooldowns[event.RuleID]
-	if exists && time.Since(lastSent) < cooldownPeriod {
-		cooldownsMutex.Unlock()
+	if elapsed := time.Since(notice.lastAlertSent); !notice.lastAlertSent.IsZero() && elapsed < cooldownPeriod {
 		logger.Info("Alert suppressed due to cooldown",
 			zap.Int("rule_id", event.RuleID),
-			zap.Duration("elapsed", time.Since(lastSent)),
+			zap.Duration("elapsed", elapsed),
 		)
 		return
 	}
 
-	cooldowns[event.RuleID] = time.Now()
-	cooldownsMutex.Unlock()
-
-	sendEmail(event, authClient, mailer)
+	// The cooldown starts only once the email is out, so a failed send does not
+	// silence the alerts that follow.
+	if err := sendEmail(event, authClient, mailer); err == nil {
+		notice.lastAlertSent = time.Now()
+		notice.open = true
+	}
 }
 
-func sendEmail(event AlertEvent, authClient pb_auth.AuthServiceClient, mailer IMailer) {
+func sendEmail(event AlertEvent, authClient pb_auth.AuthServiceClient, mailer IMailer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	userRes, err := authClient.GetUser(ctx, &pb_auth.GetUserRequest{Id: event.UserID})
 	if err != nil {
 		logger.Error("Failed to fetch user details", zap.Int64("user_id", event.UserID), zap.Error(err))
-		return
+		return err
 	}
 	logger.Info("Dispatching alert to user",
 		zap.String("email", userRes.User.Email),
@@ -238,8 +254,9 @@ func sendEmail(event AlertEvent, authClient pb_auth.AuthServiceClient, mailer IM
 			zap.String("to", userRes.User.Email),
 			zap.Error(err),
 		)
-		return
+		return err
 	}
 
 	logger.Info("Successfully sent alert email", zap.String("to", userRes.User.Email))
+	return nil
 }

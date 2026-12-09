@@ -87,6 +87,20 @@ func (arc *AlertRuleCreate) SetNillableIsEnabled(b *bool) *AlertRuleCreate {
 	return arc
 }
 
+// SetIsTriggered sets the "is_triggered" field.
+func (arc *AlertRuleCreate) SetIsTriggered(b bool) *AlertRuleCreate {
+	arc.mutation.SetIsTriggered(b)
+	return arc
+}
+
+// SetNillableIsTriggered sets the "is_triggered" field if the given value is not nil.
+func (arc *AlertRuleCreate) SetNillableIsTriggered(b *bool) *AlertRuleCreate {
+	if b != nil {
+		arc.SetIsTriggered(*b)
+	}
+	return arc
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (arc *AlertRuleCreate) SetCreatedAt(t time.Time) *AlertRuleCreate {
 	arc.mutation.SetCreatedAt(t)
@@ -159,6 +173,10 @@ func (arc *AlertRuleCreate) defaults() {
 		v := alertrule.DefaultIsEnabled
 		arc.mutation.SetIsEnabled(v)
 	}
+	if _, ok := arc.mutation.IsTriggered(); !ok {
+		v := alertrule.DefaultIsTriggered
+		arc.mutation.SetIsTriggered(v)
+	}
 	if _, ok := arc.mutation.CreatedAt(); !ok {
 		v := alertrule.DefaultCreatedAt()
 		arc.mutation.SetCreatedAt(v)
@@ -189,6 +207,9 @@ func (arc *AlertRuleCreate) check() error {
 	}
 	if _, ok := arc.mutation.IsEnabled(); !ok {
 		return &ValidationError{Name: "is_enabled", err: errors.New(`ent: missing required field "AlertRule.is_enabled"`)}
+	}
+	if _, ok := arc.mutation.IsTriggered(); !ok {
+		return &ValidationError{Name: "is_triggered", err: errors.New(`ent: missing required field "AlertRule.is_triggered"`)}
 	}
 	if _, ok := arc.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "AlertRule.created_at"`)}
@@ -246,6 +267,10 @@ func (arc *AlertRuleCreate) createSpec() (*AlertRule, *sqlgraph.CreateSpec) {
 	if value, ok := arc.mutation.IsEnabled(); ok {
 		_spec.SetField(alertrule.FieldIsEnabled, field.TypeBool, value)
 		_node.IsEnabled = value
+	}
+	if value, ok := arc.mutation.IsTriggered(); ok {
+		_spec.SetField(alertrule.FieldIsTriggered, field.TypeBool, value)
+		_node.IsTriggered = value
 	}
 	if value, ok := arc.mutation.CreatedAt(); ok {
 		_spec.SetField(alertrule.FieldCreatedAt, field.TypeTime, value)

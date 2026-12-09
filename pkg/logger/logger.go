@@ -7,7 +7,9 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-var globalLogger *zap.Logger
+// globalLogger is a no-op until Init runs, so packages that log can be used in
+// tests without setting up a logger.
+var globalLogger = zap.NewNop()
 
 type Config struct {
 	Level       string

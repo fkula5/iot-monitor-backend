@@ -77,8 +77,12 @@ func TestGetSensor_Ownership(t *testing.T) {
 	_, err = h.GetSensor(context.Background(), &pb.GetSensorRequest{Id: 2, UserId: 10})
 	assert.Equal(t, codes.NotFound, status.Code(err))
 
-	// Internal callers (user_id 0) are not scoped.
+	// A missing user_id is rejected rather than treated as unscoped.
 	_, err = h.GetSensor(context.Background(), &pb.GetSensorRequest{Id: 2})
+	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+
+	// Internal callers must opt out of scoping explicitly.
+	_, err = h.GetSensor(context.Background(), &pb.GetSensorRequest{Id: 2, Internal: true})
 	assert.NoError(t, err)
 }
 
