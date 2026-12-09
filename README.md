@@ -2,6 +2,8 @@
 
 A scalable backend system for managing and monitoring IoT sensors, built with Go and a microservice architecture.
 
+> 📐 **New here?** Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): system context, domain model, key flows (sequence diagrams), messaging topology, security model, configuration reference and known constraints.
+
 ## Overview
 
 This project provides a comprehensive backend infrastructure for IoT device monitoring. Microservices communicate via gRPC and expose functionality through a REST API gateway with real-time data streaming capabilities. An event-driven alert pipeline is built on top of RabbitMQ.
@@ -125,11 +127,11 @@ flowchart TD
 - Password hashing with bcrypt (configurable cost)
 - Forgot password / reset password flow via email (SMTP)
 - JWT validation middleware for all protected routes
-- Configurable token expiration and lockout settings
+- Configurable token expiration (login lockout is not implemented yet)
 
 ### Sensor Management
 
-- Full CRUD for sensors with active/inactive toggling
+- Full CRUD for sensors, including an `active` flag
 - Sensors are scoped to a user and associated with a sensor type
 - Location and description metadata
 
@@ -153,7 +155,8 @@ flowchart TD
 
 ### Alert Rules & Alerts
 
-- Create per-sensor alert rules with condition types `GT` (greater than) or `LT` (less than) and a threshold value
+- Create per-sensor alert rules with condition types `GT`, `LT`, `GTE`, `LTE`, `EQ`, `NEQ` and a threshold value
+- Alerts fire only on state transitions (normal → triggered); a resolution event is published when the reading returns within the rule
 - Alert service evaluates every incoming reading against enabled rules
 - Triggered alerts are persisted and published to RabbitMQ
 - Mark alerts as read via the API
@@ -176,8 +179,7 @@ flowchart TD
 ### Data Simulation
 
 - Generates realistic sensor values with small random variations, Gaussian noise, and midpoint drift
-- Configurable generation interval (`DATA_GENERATION_INTERVAL_SECONDS`)
-- Automatically discovers and processes all active sensors
+- Generates a reading every minute for the active sensors of users 1–7 (hard-coded; `DATA_GENERATION_INTERVAL_SECONDS` is not read yet)
 
 ### API Features
 
@@ -194,7 +196,7 @@ flowchart TD
 
 | Component             | Technology                         |
 | --------------------- | ---------------------------------- |
-| Language              | Go 1.24+                           |
+| Language              | Go 1.25+                           |
 | Service communication | gRPC + Protocol Buffers            |
 | Message broker        | RabbitMQ (amqp091-go)              |
 | Time-series DB        | TimescaleDB (PostgreSQL extension) |
@@ -281,7 +283,7 @@ flowchart TD
 
 ### Prerequisites
 
-- Go 1.24+
+- Go 1.25+
 - Docker and Docker Compose
 - `protoc` with `protoc-gen-go` and `protoc-gen-go-grpc` plugins (for proto regeneration)
 
@@ -347,6 +349,8 @@ SMTP_PORT=2525
 SMTP_USER=
 SMTP_PASS=
 SMTP_FROM=alerts@iot-monitor.local
+FRONTEND_URL=http://localhost:5173   # base URL used in password reset links
+ALERT_COOLDOWN_DURATION=15m          # min. time between alert e-mails for the same rule
 
 # Data generation
 DATA_GENERATION_INTERVAL_SECONDS=60
@@ -509,7 +513,7 @@ All data routes require authentication and only expose the caller's own sensors.
 }
 ```
 
-`condition_type` is `"GT"` (greater than) or `"LT"` (less than).
+`condition_type` is one of `GT` (>), `LT` (<), `GTE` (>=), `LTE` (<=), `EQ` (=), `NEQ` (!=).
 
 ---
 
@@ -520,7 +524,8 @@ Sensor reading stored
   → Data Processing Service publishes to readings_exchange (RabbitMQ fanout)
     → Alert Service consumes from alert_engine_queue
       → Evaluates enabled rules for that sensor_id
-        → On match: saves Alert to DB, publishes to alerts_exchange
+        → On transition to triggered: saves Alert to DB, publishes to alerts_exchange
+        → On transition back to normal: publishes a resolution (is_resolved=true)
           → Alert Dispatcher consumes, fetches user email via Auth gRPC, sends SMTP email
           → API Gateway consumes, forwards alert payload over active WebSocket connections
 ```
